@@ -282,8 +282,9 @@ Weights are rescaled to an average of 1 over the kept pairs. `scat_data` is not 
   Each group g = 1, …, K is one segment of the fracture with its own compliance, and its normalized
   cost is
 
-  $$C_{g,N}(c_n,c_t)=\frac{\displaystyle\sum_{i=1}^{N_g} w_i\,\Big[1-S_i(c_n,c_t)\Big]}{\displaystyle\sum_{i=1}^{N_g} w_i},\qquad g=1,\dots,K$$
+  $$C_{g,N}(c_n,c_t)=\frac{\displaystyle\sum_{i=1}^{N_g} C_i(c_n,c_t)}{\displaystyle\sum_{i=1}^{N_g} w_i},\qquad g=1,\dots,K$$
 
+  - C_i(c_n, c_t) = w_i [1 − S_i(c_n, c_t)]: cost of data trace i (defined above).
   - i = 1, …, N_g: the data traces of group g; N_g can differ from group to group.
   - w_i: noise weight of data trace i; divided by Σ w_i of the group, the weights add up to 1 within
     the group.
