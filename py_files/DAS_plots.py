@@ -1376,7 +1376,7 @@ def _cnct_load_and_plot(pkl_path, which, output, figsize, ratio_axis=False,
 
 def plot_cnct_search(pkl_path, which="full", output="cost", figsize=(7, 4),
                      neg_color="black", vmax_cap=None, rel_max=None, ratio_axis=False,
-                     group=None, dpi=600, label_size=10, tick_size=10):
+                     group=None, dpi=600, label_size=10, tick_size=10, cbar_label=None):
     """
     Density plot of ANY compliance grid-search result pickle: runs of
     cnct_searchR_obs (all four search_mode x grid combinations),
@@ -1416,6 +1416,9 @@ def plot_cnct_search(pkl_path, which="full", output="cost", figsize=(7, 4),
     units in parentheses, cn/ct ticks with two decimals (0.01 ... 2.00).
     label_size : font size [pt] of the axis labels and the color-bar label (default 10).
     tick_size : font size [pt] of the tick labels of the axes and the color bar (default 10).
+    cbar_label : None (default) -> no color-bar label; str -> that label (e.g. r"$C_{1N}$").
+    Extra copy in another path/format: use the returned figure handle, e.g.
+        fig, ax = plot_cnct_search(...); fig.savefig("my/path/name.png", dpi=600, bbox_inches="tight")
 
     which="constraint" shows the FULL map of `output` with the constraint
     drawn on it (_overlay_constraint): solid white contours at the
@@ -1486,7 +1489,6 @@ def plot_cnct_search(pkl_path, which="full", output="cost", figsize=(7, 4),
     if output == "cost_norm":
         cbar = next((m.colorbar for m in ax.collections + ax.images if m.colorbar is not None), None)
         if cbar is not None:
-            cbar.set_label(r"$C_{1N}$")
             # labels every 0.1 over the actual range (log color bar: 1-2-3-5 ticks leave the
             # upper part, e.g. 0.5-1, unlabelled); every 0.05 if fewer than 3 fall in the range
             vmin, vmax = cbar.mappable.norm.vmin, cbar.mappable.norm.vmax
@@ -1509,6 +1511,7 @@ def plot_cnct_search(pkl_path, which="full", output="cost", figsize=(7, 4),
     ax.tick_params(axis="both", which="both", labelsize=tick_size)
     for cax in fig.axes:
         if cax is not ax:                                 # color bar axes
+            cax.set_ylabel(cbar_label or "")              # no label unless cbar_label is given
             cax.yaxis.label.set_size(label_size)
             cax.tick_params(axis="both", which="both", labelsize=tick_size)
     # cost map (pcolormesh) rasterized at dpi: in a PDF each grid cell is otherwise a separate
@@ -1530,16 +1533,19 @@ def plot_cnct_search(pkl_path, which="full", output="cost", figsize=(7, 4),
     return fig, ax
 
 
-def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=(9, 9), group=None, dpi=400):
+def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=None, group=None, dpi=400,
+                             legend=False, ncols=3, label_size=10, tick_size=9, title_size=9):
     """
     Purpose
     -------
     Counterpart of plot_waveform_picks for the reflection/transmission
     search (DAS_modeling.cnct_search_RfromT): for every pick of a
     pick_ratiosearch session, rebuild the modeled reflection of every fitted
-    pair exactly as the search did and plot it over the observed reflected
-    trace, 10 pairs per 5x2-panel PNG.
-    Model of pick k at pair i: h = RfromT(scat_data, i, ..., cn_k, ct_k, eps)
+    data trace exactly as the search did and plot it over the observed
+    reflected trace. ONE figure per run/group: ncols columns (default 3),
+    as many rows as needed; no figure title; one panel title per trace
+    "trace index = i, incidence angle = theta deg".
+    Model of pick k at trace i: h = RfromT(scat_data, i, ..., cn_k, ct_k, eps)
     (reflection predicted from the observed transmission), aligned to the
     observed reflection with DAS_inversion.align_by_window_cc (the run's cc
     and max_lag, inside scat_data['time_window']). No amplitude scalar: the
@@ -1560,24 +1566,30 @@ def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=(9, 9), grou
     xlim : (float, float) or None
         Time window of every panel; None -> scat_data['time_window'] padded
         by 30% on each side.
-    figsize : tuple
-        Size of each 5x2 figure.
+    figsize : tuple or None
+        Figure size [in]; None -> (3.2 * ncols, 1.9 * n_rows).
     group : None or int (0, 1, 2, ...)
         None (default): the run itself (<run>.pkl, <run>_picks.json).
         g: a group of the run (DAS_modeling.extracting_search): reads
-        group<g>_<run>.pkl (the group's pairs) and group<g>_<run>_picks.json
+        group<g>_<run>.pkl (the group's traces) and group<g>_<run>_picks.json
         (pick_ratiosearch on the group file), writes to group<g>_waveform_plots/.
-    dpi : resolution of the saved PNGs (default 400).
+    dpi : resolution of the saved PNG (default 400).
+    legend : bool (default False)
+        True -> legend "data", "model" (with several picks: "model cn=...,
+        ct=..." per pick): if the number of traces is not a multiple of
+        ncols, outside the axes, to the right of the last panel (in the
+        empty slot next to it); otherwise inside the last panel, lower left.
+    ncols : number of panel columns (default 3).
+    label_size, tick_size, title_size : font sizes [pt] of the axis labels,
+        tick labels and panel titles.
 
     Output
     ------
-    n_saved : int
-        Number of PNGs written to run_dir/[group<g>_]waveform_plots/<run>_w<start>.png
-        (the folder is emptied first, so it only holds this call's plots)
-        (start = 0, 10, 20, ...; the last one may hold fewer pairs). One
-        shared legend: run_dir/[group<g>_]waveform_plots/<run>_legend.png, one line
-        per pick "cn=..., ct=..., cn/ct=..." (" (best_estimate)" for the
-        auto-added best-fit pick).
+    fig, axes : figure handle and 2-D array of axes, e.g. for another
+        path/format: fig.savefig("path/name.pdf", dpi=600, bbox_inches="tight").
+        Also saved right away to
+        run_dir/[group<g>_]waveform_plots/<run>_waveforms.png
+        (the folder is emptied first, so it only holds this call's plot).
     """
     # RfromT and align_by_window_cc come from DAS_model_inversion (DASmi, imported at the top)
     import shutil                                         # empties the output folder
@@ -1636,48 +1648,41 @@ def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=(9, 9), grou
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
 
-    # shared legend (same picks in every panel)
-    fig_l, ax_l = plt.subplots(figsize=(5, 0.4 * (len(picks) + 1)))
-    ax_l.plot([], [], "k", lw=1.3, label="data (reflection)")
-    for style, label, color, width in zip(pick_styles, pick_labels, pick_colors, pick_widths):
-        ax_l.plot([], [], style, lw=width, color=color, label=label)
-    ax_l.axis("off")
-    leg = ax_l.legend(loc="center", fontsize=12, frameon=False)
-    fig_l.canvas.draw()                                   # crop the PNG to the legend itself
-    bbox = leg.get_window_extent(fig_l.canvas.get_renderer()).transformed(fig_l.dpi_scale_trans.inverted())
-    fig_l.savefig(out_dir / f"{name}_legend.png", dpi=dpi, bbox_inches=bbox.padded(0.02))
-    plt.close(fig_l)
-
+    # one figure: ncols columns, as many rows as needed (row-major: left to right, top to bottom)
     theta = np.asarray(scat_data["theta_i_deg"], float)
-    n_saved = 0
-    for start in range(0, idx_array.size, 10):
-        items = list(range(start, min(start + 10, idx_array.size)))
-        fig, axes = plt.subplots(5, 2, figsize=figsize, sharex=True)
-        for slot in range(10):                            # left column 0-4, right column 5-9
-            ax = axes[slot % 5, slot // 5]
-            if slot >= len(items):
-                ax.axis("off")                            # last file may hold fewer pairs
-                continue
-            item = items[slot]
-            i = int(idx_array[item])
-            H = _models(i)
-            ax.plot(taxis, rr.data[i], "k", lw=1.3)
-            for m, (style, color, width) in enumerate(zip(pick_styles, pick_colors, pick_widths)):
-                ax.plot(taxis, H[m], style, lw=width, color=color)
-            ax.set_xlim(*xlim)
-            ax.set_title(f"item={item}, pair={i}, angle={theta[i]:.1f} deg, z_r={rr.daxis[i]:.1f} m",
-                         fontsize=8)
-            if slot < 5:
-                ax.set_ylabel("amplitude")
-        axes[-1, 0].set_xlabel("time [s]")
-        axes[-1, 1].set_xlabel("time [s]")
-        fig.suptitle(f"{prefix}{name}: items {items[0]}-{items[-1]}, data vs picked RfromT (no s_hat)",
-                     y=1.01, fontsize=9)
-        fig.tight_layout()
-        fig.savefig(out_dir / f"{name}_w{start}.png", dpi=dpi, bbox_inches="tight")
-        plt.close(fig)
-        n_saved += 1
-    return n_saved
+    n = idx_array.size
+    nrows = int(np.ceil(n / ncols))
+    if figsize is None:
+        figsize = (3.2 * ncols, 1.9 * nrows)
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, sharex=True, squeeze=False)
+    for slot, ax in enumerate(axes.flat):
+        if slot >= n:
+            ax.axis("off")                                # unused panels of the last row
+            continue
+        i = int(idx_array[slot])                          # data-trace index in scat_data
+        H = _models(i)                                    # aligned model of every pick
+        ax.plot(taxis, rr.data[i], "k", lw=1.3, label="data")
+        for m, (style, color, width) in enumerate(zip(pick_styles, pick_colors, pick_widths)):
+            ax.plot(taxis, H[m], style, lw=width, color=color,
+                    label="model" if len(picks) == 1 else f"model {pick_labels[m]}")
+        ax.set_xlim(*xlim)
+        ax.set_title(f"trace index = {i}, incidence angle = {theta[i]:.1f}°", fontsize=title_size)
+        ax.tick_params(labelsize=tick_size)
+        if slot % ncols == 0:                             # first column: y label
+            ax.set_ylabel("amplitude", fontsize=label_size)
+        if slot + ncols >= n:                             # lowest panel of its column: x label + ticks
+            ax.set_xlabel("time (s)", fontsize=label_size)
+            ax.tick_params(labelbottom=True)
+    if legend:
+        if n % ncols:                                     # last row not full: outside, right of the
+            axes.flat[n - 1].legend(loc="center left",    # last panel (in the empty slot next to it)
+                                    bbox_to_anchor=(1.05, 0.5), fontsize=tick_size, frameon=False)
+        else:                                             # last row full: inside the last panel
+            axes.flat[n - 1].legend(loc="lower left", fontsize=tick_size, frameon=False)
+    fig.tight_layout()
+    fig.savefig(out_dir / f"{name}_waveforms.png", dpi=dpi, bbox_inches="tight")
+    print(f"saved {out_dir / f'{name}_waveforms.png'}", flush=True)
+    return fig, axes
 
 
 def _pick_colors_widths(picks, lw=0.9, lw_best=1.8):
