@@ -1533,8 +1533,10 @@ def plot_cnct_search(pkl_path, which="full", output="cost", figsize=(7, 4),
     return fig, ax
 
 
-def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=None, group=None, dpi=400,
-                             legend=False, ncols=3, label_size=10, tick_size=9, title_size=9):
+def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, group=None, dpi=400, legend=False,
+                             ncols=4, box=(1.0, 0.65), margins=(0.45, 0.15, 0.35, 0.2),
+                             gaps=(0.3, 0.25), title_fmt="trace {i}, {theta:.1f}°",
+                             label_size=8, tick_size=7, title_size=7, lw=0.8):
     """
     Purpose
     -------
@@ -1542,9 +1544,10 @@ def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=None, group=
     search (DAS_modeling.cnct_search_RfromT): for every pick of a
     pick_ratiosearch session, rebuild the modeled reflection of every fitted
     data trace exactly as the search did and plot it over the observed
-    reflected trace. ONE figure per run/group: ncols columns (default 3),
-    as many rows as needed; no figure title; one panel title per trace
-    "trace index = i, incidence angle = theta deg".
+    reflected trace. ONE figure per run/group: ncols columns (default 4),
+    as many rows as needed, every plotting box of fixed size `box` [in]
+    (figure size = margins + boxes + gaps, not a fixed figsize); no figure
+    title; one short panel title per trace (title_fmt).
     Model of pick k at trace i: h = RfromT(scat_data, i, ..., cn_k, ct_k, eps)
     (reflection predicted from the observed transmission), aligned to the
     observed reflection with DAS_inversion.align_by_window_cc (the run's cc
@@ -1566,8 +1569,19 @@ def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=None, group=
     xlim : (float, float) or None
         Time window of every panel; None -> scat_data['time_window'] padded
         by 30% on each side.
-    figsize : tuple or None
-        Figure size [in]; None -> (3.2 * ncols, 1.9 * n_rows).
+    box : (width, height) [in] of each plotting box (axes area only, without
+        tick labels or titles); default (1.0, 0.65).
+    margins : (left, right, bottom, top) [in] of the figure; default
+        (0.45, 0.15, 0.35, 0.2): left = y label + tick labels, bottom = x
+        tick labels + x label, top = first-row titles.
+    gaps : (between columns, between rows) [in]; default (0.3, 0.25): room
+        for each panel's y tick labels / the titles of the next row.
+        With the defaults and ncols=4 the figure is 0.45 + 4*1.0 + 3*0.3 +
+        0.15 = 5.5 in wide; height = 0.35 + nrows*0.65 + (nrows-1)*0.25 + 0.2.
+    title_fmt : panel title, keys {i} (data-trace index) and {theta}
+        (incidence angle, deg); default "trace {i}, {theta:.1f}°" (a 1 in box
+        does not fit "trace index = i, incidence angle = theta").
+    lw : line width of the data trace; model widths scaled by the same factor.
     group : None or int (0, 1, 2, ...)
         None (default): the run itself (<run>.pkl, <run>_picks.json).
         g: a group of the run (DAS_modeling.extracting_search): reads
@@ -1581,12 +1595,13 @@ def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=None, group=
         empty slot next to it); otherwise inside the last panel, lower left.
     ncols : number of panel columns (default 3).
     label_size, tick_size, title_size : font sizes [pt] of the axis labels,
-        tick labels and panel titles.
+        tick labels (and legend) and panel titles; defaults 8, 7, 7.
 
     Output
     ------
     fig, axes : figure handle and 2-D array of axes, e.g. for another
-        path/format: fig.savefig("path/name.pdf", dpi=600, bbox_inches="tight").
+        path/format: fig.savefig("path/name.pdf", dpi=600) -- WITHOUT
+        bbox_inches="tight", so the figure keeps its exact size.
         Also saved right away to
         run_dir/[group<g>_]waveform_plots/<run>_waveforms.png
         (the folder is emptied first, so it only holds this call's plot).
@@ -1652,35 +1667,42 @@ def plot_waveform_picks_scat(run_dir, scat_data, xlim=None, figsize=None, group=
     theta = np.asarray(scat_data["theta_i_deg"], float)
     n = idx_array.size
     nrows = int(np.ceil(n / ncols))
-    if figsize is None:
-        figsize = (3.2 * ncols, 1.9 * nrows)
-    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, sharex=True, squeeze=False)
+    box_w, box_h = box
+    left, right, bottom, top = margins
+    wgap, hgap = gaps
+    W = left + ncols * box_w + (ncols - 1) * wgap + right         # figure width [in]
+    H = bottom + nrows * box_h + (nrows - 1) * hgap + top         # figure height [in]
+    fig, axes = plt.subplots(nrows, ncols, figsize=(W, H), sharex=True, squeeze=False)
+    # place the boxes exactly: fractions of the figure; wspace/hspace are relative to the box size
+    fig.subplots_adjust(left=left / W, right=1 - right / W, bottom=bottom / H, top=1 - top / H,
+                        wspace=wgap / box_w, hspace=hgap / box_h)
+    scale = lw / 1.3                                              # model widths follow the data width
     for slot, ax in enumerate(axes.flat):
         if slot >= n:
             ax.axis("off")                                # unused panels of the last row
             continue
         i = int(idx_array[slot])                          # data-trace index in scat_data
         H = _models(i)                                    # aligned model of every pick
-        ax.plot(taxis, rr.data[i], "k", lw=1.3, label="data")
+        ax.plot(taxis, rr.data[i], "k", lw=lw, label="data")
         for m, (style, color, width) in enumerate(zip(pick_styles, pick_colors, pick_widths)):
-            ax.plot(taxis, H[m], style, lw=width, color=color,
+            ax.plot(taxis, H[m], style, lw=width * scale, color=color,
                     label="model" if len(picks) == 1 else f"model {pick_labels[m]}")
         ax.set_xlim(*xlim)
-        ax.set_title(f"trace index = {i}, incidence angle = {theta[i]:.1f}°", fontsize=title_size)
-        ax.tick_params(labelsize=tick_size)
+        ax.set_title(title_fmt.format(i=i, theta=theta[i]), fontsize=title_size, pad=2)
+        ax.tick_params(labelsize=tick_size, length=2, pad=1.5)   # short ticks: small margins/gaps
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=3))         # few y ticks fit a 0.65 in box
         if slot % ncols == 0:                             # first column: y label
-            ax.set_ylabel("amplitude", fontsize=label_size)
+            ax.set_ylabel("amplitude", fontsize=label_size, labelpad=1)
         if slot + ncols >= n:                             # lowest panel of its column: x label + ticks
-            ax.set_xlabel("time (s)", fontsize=label_size)
+            ax.set_xlabel("time (s)", fontsize=label_size, labelpad=1)
             ax.tick_params(labelbottom=True)
     if legend:
         if n % ncols:                                     # last row not full: outside, right of the
             axes.flat[n - 1].legend(loc="center left",    # last panel (in the empty slot next to it)
-                                    bbox_to_anchor=(1.05, 0.5), fontsize=tick_size, frameon=False)
+                                    bbox_to_anchor=(1.15, 0.5), fontsize=tick_size, frameon=False)
         else:                                             # last row full: inside the last panel
             axes.flat[n - 1].legend(loc="lower left", fontsize=tick_size, frameon=False)
-    fig.tight_layout()
-    fig.savefig(out_dir / f"{name}_waveforms.png", dpi=dpi, bbox_inches="tight")
+    fig.savefig(out_dir / f"{name}_waveforms.png", dpi=dpi)        # fixed size: no tight bbox
     print(f"saved {out_dir / f'{name}_waveforms.png'}", flush=True)
     return fig, axes
 
